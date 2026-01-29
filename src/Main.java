@@ -1,23 +1,29 @@
 import java.util.*;
 import java.time.Duration;
 import java.time.Instant;
-
+import java.util.concurrent.*;
 
 
 public class Main {
 
-    public static void main(String[] args) throws InterruptedException {
-        Instant start = Instant.now();
+    public static void main(String[] args) throws InterruptedException, ExecutionException {
         String[] texts = new String[25];
-        List<Thread> threads = new ArrayList<>(); //Пустой список, где будут храниться ссылка на объекты потоков
 
         for (int i = 0; i < texts.length; i++) {
             texts[i] = generateText("aab", 30_000);
         }
 
+        // Создаем пул потоков (количество потоков равно количеству ядер процессора)
+        ExecutorService threadPool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
+
+        // Список для хранения объектов Future (наши "квитанции" на получение результата)
+        List<Future<Integer>> futures = new ArrayList<>();
+
         long startTs = System.currentTimeMillis(); // start time
+
         for (String text : texts) {
-            Thread thread = new Thread(() -> { //Создаем объект нового потока, и так для всей texts. Реализация интерфейса Runable
+            // Используем Callable вместо Runnable, чтобы вернуть значение
+            Callable<Integer> task = ()-> { //Создаем объект нового потока, и так для всей texts. Реализация интерфейса Runable
                 //Код в лямбдке не выполняется прямо сейчас. Он упаковывается в объект потока как инструкция
                 int maxSize = 0;
                 for (int i = 0; i < text.length(); i++) {
@@ -37,19 +43,22 @@ public class Main {
                         }
                     }
                 }
-                System.out.println(text.substring(0, 100) + " -> " + maxSize);
-            });
-            threads.add(thread); //добавляет новый поток в копилку
-            thread.start(); //приказывает операционной системе: «Выдели под этот объект реальный системный поток и начни выполнять код внутри Runnable»
+                return maxSize; // Возвращаем результат для конкретной строки
+            };
+            // submit() отправляет задачу и сразу возвращает Future
+            futures.add(threadPool.submit(task));
         }
         //Главный поток ждет, пока выполнятся все потоки
-        for (Thread thread : threads) {
-            try {
-                thread.join(); // main встает на паузу, пока поток не умрет естественной смертью
-            } catch (InterruptedException e) {
-                e.printStackTrace();
+        int globalMaxSize = 0;
+        for (Future<Integer> future : futures) {
+            // get() блокирует main и ждет, пока поток закончит вычисления
+            int result = future.get();
+            if (result > globalMaxSize) {
+                globalMaxSize = result;
             }
         }
+
+        threadPool.shutdown();
 
         System.out.println("Все потоки завершили работу!");
 
@@ -67,7 +76,5 @@ public class Main {
         }
         return text.toString();
     }
-
-
 
 }
